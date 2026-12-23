@@ -16,7 +16,7 @@
 //   If no symbol scores positive, it holds only 1% probe positions in the
 //   two least-bad symbols, so it stays engaged (and keeps trading) without
 //   risking real drawdown in a downtrend.
-// //   It waits for 6 bars of history before its first position, so every
+//   It waits for 6 bars of history before its first position, so every
 //   entry is chosen on observed momentum, never blind.
 //   Rebalancing sells first and buys on the next bar (a sell's proceeds never
 //   fund a same-reply buy). Adjustments smaller than 0.2% of equity are
@@ -32,6 +32,7 @@ const REBALANCE_EVERY = 6;
 const PROBE_WEIGHT = 0.01;
 const DUST_FRACTION = 0.002;
 const MAX_SLIPPAGE_BPS = 300;
+const HISTORY_CAP = 96; // bars kept per symbol; scoring reads at most 13
 
 const closes = new Map<string, number[]>();
 const opens = new Map<string, number[]>();
@@ -46,27 +47,31 @@ function priceOf(state: BarsState, symbol: string, raw: bigint): number {
 function score(symbol: string): number | null {
   const c = closes.get(symbol)!;
   const n = c.length;
-  if (n < 4) return null;
+  if (n < 4 || !(c[n - 1] > 0)) return null;
   let acc = 0;
   let tot = 0;
   for (const [lb, w] of [[3, 1], [6, 2], [12, 2]] as const) {
-    if (n > lb) {
+    if (n > lb && c[n - 1 - lb] > 0) {
       acc += (w * Math.log(c[n - 1] / c[n - 1 - lb])) / Math.sqrt(lb);
       tot += w;
     }
   }
   if (tot === 0) return null;
   let s = acc / tot;
-  if (n >= 12) {
+  if (n >= 13) {
     const sma = c.slice(n - 12).reduce((a, b) => a + b, 0) / 12;
-    s += 0.5 * Math.log(c[n - 1] / sma);
+    if (sma > 0) s += 0.5 * Math.log(c[n - 1] / sma);
     const rets: number[] = [];
-    for (let i = n - 12; i < n; i++) rets.push(Math.log(c[i] / c[i - 1]));
-    const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
-    const sd = Math.sqrt(rets.reduce((a, r) => a + (r - mean) ** 2, 0) / rets.length);
-    s -= 1.0 * sd;
+    for (let i = n - 12; i < n; i++) {
+      if (c[i] > 0 && c[i - 1] > 0) rets.push(Math.log(c[i] / c[i - 1]));
+    }
+    if (rets.length >= 6) {
+      const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+      const sd = Math.sqrt(rets.reduce((a, r) => a + (r - mean) ** 2, 0) / rets.length);
+      s -= 1.0 * sd;
+    }
   }
-  return s;
+  return Number.isFinite(s) ? s : null;
 }
 
 function targetWeights(state: BarsState): Map<string, number> {
@@ -75,8 +80,9 @@ function targetWeights(state: BarsState): Map<string, number> {
     const s = score(symbol);
     if (s !== null && state.close(symbol) !== null) scored.push({ symbol, s });
   }
-  // Highest score first; ties keep universe order (stable sort).
-  scored.sort((a, b) => b.s - a.s);
+  // Highest score first; exact ties break by symbol name so the order is
+  // deterministic even if the universe order ever changes.
+  scored.sort((a, b) => b.s - a.s || (a.symbol < b.symbol ? -1 : 1));
   const chosen = scored.slice(0, TOP_K).filter((x) => x.s > 0);
   const out = new Map<string, number>();
   if (chosen.length === 0) {
@@ -138,9 +144,11 @@ await runBars({
     for (const bar of batch.bars) {
       const c = closes.get(bar.symbol) ?? [];
       c.push(priceOf(state, bar.symbol, BigInt(bar.c)));
+      if (c.length > HISTORY_CAP) c.splice(0, c.length - HISTORY_CAP);
       closes.set(bar.symbol, c);
       const o = opens.get(bar.symbol) ?? [];
       o.push(priceOf(state, bar.symbol, BigInt(bar.o)));
+      if (o.length > HISTORY_CAP) o.splice(0, o.length - HISTORY_CAP);
       opens.set(bar.symbol, o);
     }
     if (state.warmingUp) return [];
@@ -163,7 +171,7 @@ await runBars({
           return { symbol, move };
         })
         .filter((x) => x.move !== null && state.close(x.symbol) !== null)
-        .sort((a, b) => (b.move as number) - (a.move as number));
+        .sort((a, b) => (b.move as number) - (a.move as number) || (a.symbol < b.symbol ? -1 : 1));
       const chosen = ranked.slice(0, TOP_K);
       if (chosen.length === 0) return [];
       const cap = state.hello.caps.max_weight_bps / 10_000;
