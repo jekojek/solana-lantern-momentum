@@ -98,7 +98,9 @@ await runBars({
     for (const fill of batch.fills) {
       if (fill.status !== 'filled') continue;
       filledTrades += 1;
-      const fillRel = fill.fill_bar - state.warmupBars;
+      // fill.fill_bar is a millisecond timestamp, not a bar index: a fill
+      // carried by this batch filled at this bar's open, so its bar is rel.
+      const fillRel = rel;
       if (fill.side === 'buy') {
         const px = priceOf(state, fill.symbol, BigInt(fill.price));
         const old = meta.get(fill.symbol);
