@@ -32,8 +32,9 @@ to buy moves that mean-reverted.
   sell proceeds cannot fund a same-reply buy, 0.20% cost per side),
   then the kit's own `grade-local` on the frozen dev window.
 - Baseline: buy-and-hold, same window and costs.
-- Dev 136 bars (simulator): **+$866**, 30 trades, max drawdown 4.6%,
-  vs buy-and-hold **-$869**.
+- Dev 136 bars (kit `grade-local`, two identical runs): **+$597.03**,
+  30 trades, fees $75.10, max drawdown 6.66%, win rate 70.6%,
+  vs buy-and-hold **-$869.34**.
 - 72-bar slices, each starting with no history like the final
   (17 dev starts + 17 inverted-tape mirrors): median margin over
   buy-and-hold **+$210**, mean +$183, beat buy-and-hold in **23/34**,

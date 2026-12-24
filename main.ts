@@ -26,7 +26,8 @@
 // no randomness, no network — two runs produce identical orders.
 //
 // Validation (simulator mirroring this logic, 0.20% cost per side):
-//   dev 136 bars: +$866, 30 trades, max drawdown 4.6% (buy-and-hold -$869)
+//   dev 136 bars, kit grade-local: +$597.03, 30 trades, fees $75.10,
+//   max drawdown 6.66%, win rate 70.6% (buy-and-hold -$869.34)
 //   34 slices of 72 bars (17 dev starts + 17 inverted-tape mirrors, each
 //   starting with no history like the final): median margin over
 //   buy-and-hold +$210, mean +$183, beat buy-and-hold in 23/34 slices,
